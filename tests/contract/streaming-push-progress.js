@@ -433,11 +433,11 @@ describe("POST /push?stream=true — streaming push with progress", function () 
     expect(taskResult).to.have.property("skipped")
   })
 
-  // Test 17: stream=true with Error operations returns complete with indexed_documents=0
-  it("with Error operations returns complete with indexed_documents=0 and skipped entries", async function () {
+  // Test 17: stream=true with content Error operations returns complete with indexed_documents=0
+  it("with content Error operations returns complete with indexed_documents=0 and skipped entries", async function () {
     const ops = [
-      { op: "Error", message: "render failed: doc/broken1" },
-      { op: "Error", message: "render failed: doc/broken2" },
+      { op: "Error", kind: "content", message: "render failed: doc/broken1" },
+      { op: "Error", kind: "content", message: "render failed: doc/broken2" },
     ]
     const body = ops.map((l) => JSON.stringify(l)).join("\n")
     const res = await streamingPush({
@@ -455,6 +455,31 @@ describe("POST /push?stream=true — streaming push with progress", function () 
     expect(lastUpdate.status).to.equal("complete")
     expect(lastUpdate.indexed_documents).to.equal(0)
     expect(lastUpdate.skipped.length).to.equal(2)
+  })
+
+  // Test 17b: stream=true with a retryable Error operation ends the stream with status error.
+  // A bare Error op (no kind) is retryable: an old producer's render failure must fail the
+  // push so the commit is retried, never silently skipped and tagged.
+  it("with a kind-less Error operation returns error, not complete", async function () {
+    const ops = [
+      { op: "Inserted", id: "doc1", string: "Document before the failure" },
+      { op: "Error", message: "embedding provider returned 500" },
+    ]
+    const body = ops.map((l) => JSON.stringify(l)).join("\n")
+    const res = await streamingPush({
+      domain: DOMAIN,
+      branch: BRANCH,
+      targetCommit: "commit-error-retryable-001",
+      body,
+      stream: true,
+    })
+    expect(res.status).to.equal(200)
+
+    const updates = parseLines(res.lines)
+    const lastUpdate = updates[updates.length - 1]
+
+    expect(lastUpdate.status).to.equal("error")
+    expect(lastUpdate.error).to.match(/retryable indexing error/i)
   })
 
   // Test 18: stream=true response stream ends after terminal line (no extra data)

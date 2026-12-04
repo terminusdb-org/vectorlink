@@ -170,8 +170,13 @@ describe("Operation semantics (Changed / Deleted / Error) — e2e", function () 
         .get("/check")
         .query({ task_id: pushRes.text })
         .set("Authorization", authHeader())
-      if (res.status === 200 && (res.body.status === "Complete" || res.body.status === "Error")) {
+      // A terminal task is 200 Complete or 500 with the error as plain text.
+      if (res.status === 200 && res.body.status === "Complete") {
         terminal = res.body
+        break
+      }
+      if (res.status === 500) {
+        terminal = { status: "Error", error: res.text }
         break
       }
       await new Promise(resolve => setTimeout(resolve, 500))
